@@ -8,7 +8,7 @@ services:
     expose:
       - "8000"
     environment:
-      - CORS_ORIGINS=http://localhost:5173
+      - CORS_ORIGINS=http://localhost
     restart: unless-stopped
 
   api:
@@ -18,7 +18,39 @@ services:
     environment:
       AUDITOR_URL: http://auditor:8000
       AUDIT_TIMEOUT_SECONDS: "120"
-      WEB_ORIGIN: http://localhost:5173
+      WEB_ORIGIN: http://localhost
+      DATABASE_PATH: /data/platform.db
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env}
+      AUTH_DEV_MODE: ${AUTH_DEV_MODE:-false}
+      MODERATOR_PHONES: ${MODERATOR_PHONES:-}
+      PUBLICATION_GATE_ENABLED: ${PUBLICATION_GATE_ENABLED:-false}
+      HOSPITALS_CSV: /platform-data/hospitals.csv
+    volumes:
+      - api-data:/data
+      - ./data:/platform-data:ro
     ports:
       - "8001:8000"
     restart: unless-stopped
+
+  web:
+    build: ./web
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+
+  # Postgres is planned for Stage 2 production; the api currently uses
+  # SQLite (DATABASE_PATH). Uncomment when migrating.
+  # db:
+  #   image: postgres:16-alpine
+  #   environment:
+  #     POSTGRES_USER: platform
+  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+  #     POSTGRES_DB: platform
+  #   volumes:
+  #     - pg-data:/var/lib/postgresql/data
+
+volumes:
+  api-data:
+  # pg-data:

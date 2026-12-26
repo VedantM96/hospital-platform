@@ -4,3 +4,6 @@ __pycache__/
 node_modules/
 dist/
 .venv/
+platform_dev.db
+platform.db
+*.db-journal

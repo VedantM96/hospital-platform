@@ -1,0 +1,6 @@
+hospital,city,type,bed_count_estimate,ownership,emergency_available,source,checked_date,contact_phone,doctors_json
+Apollo Hospitals Raipur,Raipur,Multi-specialty private,,,yes,"Apollo Hospitals website / public directory listing — details need verification",2026-12-26,,"[]"
+Jagannath Hospital Raipur,Raipur,Multi-specialty private,,,yes,"Public hospital directory listing — details need verification",2026-12-26,,"[]"
+Shanti Clinic & Nursing Home,Raipur,Nursing home,,,unknown,"Public directory listing — details need verification",2026-12-26,,"[]"
+Medipoint Hospital Raipur,Raipur,Multi-specialty private,,,unknown,"Public directory listing — details need verification",2026-12-26,,"[]"
+New Apollo Clinic Raipur,Raipur,Clinic,,,unknown,"Public directory listing — details need verification",2026-12-26,,"[]"
