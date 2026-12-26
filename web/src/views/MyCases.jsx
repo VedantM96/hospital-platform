@@ -9,13 +9,21 @@ const OUTCOMES = [
 
 export default function MyCases() {
   const [cases, setCases] = useState([])
+  const [reviews, setReviews] = useState([])
   const [error, setError] = useState('')
 
-  const load = () => api.myCases().then(r => setCases(r.cases)).catch(e => setError(e.message))
+  const load = () => {
+    api.myCases().then(r => setCases(r.cases)).catch(e => setError(e.message))
+    api.myReviews().then(r => setReviews(r.reviews)).catch(() => {})
+  }
   useEffect(() => { load() }, [])
 
   const submit = async (id, outcome) => {
     try { await api.submitOutcome(id, outcome); load() } catch (e) { setError(e.message) }
+  }
+
+  const delReview = async (id) => {
+    try { await api.deleteReview(id); load() } catch (e) { setError(e.message) }
   }
 
   return (
@@ -55,6 +63,24 @@ export default function MyCases() {
           </li>
         ))}
       </ul>
+
+      {reviews.length > 0 && (
+        <section className="mt-6">
+          <h2 className="font-title text-lg mb-3">My reviews</h2>
+          <ul className="flex flex-col gap-2">
+            {reviews.map(r => (
+              <li key={r.id} className="bg-surface border border-outline-variant rounded-lg px-4 py-3 flex items-start justify-between gap-3">
+                <div className="text-sm">
+                  <span className="font-label">{r.hospital_slug}</span> · {'★'.repeat(r.rating)} — {r.status}
+                  <div className="text-on-surface-variant text-xs mt-0.5">{r.text.slice(0, 120)}{r.text.length > 120 ? '…' : ''}</div>
+                </div>
+                <button onClick={() => delReview(r.id)}
+                  className="text-xs text-error font-label whitespace-nowrap">Delete</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   )
 }

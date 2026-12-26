@@ -1,9 +1,10 @@
 """Phone OTP auth endpoints."""
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import auth
 from deps import current_user
+from limiter import OTP_REQUEST_LIMIT, phone_bucket, rate_limit
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -18,7 +19,10 @@ class OtpVerify(BaseModel):
 
 
 @router.post("/otp")
-def request_otp(body: OtpRequest):
+def request_otp(body: OtpRequest, request: Request):
+    # Per-phone AND per-IP limits — prevents SMS-cost abuse and OTP spam.
+    rate_limit(request, phone_bucket(body.phone), OTP_REQUEST_LIMIT, window=3600)
+    rate_limit(request, "otp_ip", OTP_REQUEST_LIMIT * 4, window=3600)
     code = auth.issue_otp(body.phone)
     resp = {"sent": True}
     if code is not None:

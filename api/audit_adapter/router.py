@@ -12,8 +12,6 @@ Response AuditResponse:
   flags, not_checked, documents (line coverage), checks_run, checks_skipped
 """
 import os
-import time
-from collections import defaultdict, deque
 
 import httpx
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
@@ -25,10 +23,9 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024   # matches auditor MAX_PDF_BYTES
 ALLOWED_TYPES = {"application/pdf", "image/jpeg", "image/png"}
 ALLOWED_KEYS = {"bill", "discharge", "lab", "tpa"}
 
-# Simple per-IP rate limit for audit calls (in-memory; fine for single
-# instance, replace with Redis if we scale out).
-RATE_LIMIT = int(os.environ.get("AUDIT_RATE_LIMIT_PER_MIN", "10"))
-_hits: dict[str, deque] = defaultdict(deque)
+from limiter import rate_limit
+
+AUDIT_RATE_LIMIT = int(os.environ.get("AUDIT_RATE_LIMIT_PER_MIN", "10"))
 
 router = APIRouter(prefix="/api", tags=["audit"])
 
@@ -37,15 +34,7 @@ class AuditorUnavailable(Exception):
     pass
 
 
-def _rate_limit(request: Request) -> None:
-    ip = request.client.host if request.client else "unknown"
-    now = time.monotonic()
-    q = _hits[ip]
-    while q and now - q[0] > 60:
-        q.popleft()
-    if len(q) >= RATE_LIMIT:
-        raise HTTPException(429, "Too many audit requests — try again shortly")
-    q.append(now)
+
 
 
 async def _post_multipart(path: str, files: dict[str, bytes],
@@ -131,12 +120,18 @@ async def audit(request: Request,
     than silently dropping lines (the platform never shows 'clean'
     when coverage is unknown).
     """
-    _rate_limit(request)
+    rate_limit(request, "audit", AUDIT_RATE_LIMIT)
     uploads = {"bill": bill, "discharge": discharge, "lab": lab, "tpa": tpa}
     files: dict[str, bytes] = {}
+    # Reject oversized uploads BEFORE buffering the whole body.
+    cl = request.headers.get("content-length")
+    if cl and cl.isdigit() and int(cl) > MAX_UPLOAD_BYTES * 4 + 65536:
+        raise HTTPException(413, "request too large")
     for key, up in uploads.items():
         if up is None:
             continue
+        if up.size is not None and up.size > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, f"{key}: file exceeds 10 MB limit")
         blob = await up.read()
         if len(blob) > MAX_UPLOAD_BYTES:
             raise HTTPException(413, f"{key}: file exceeds 10 MB limit")
@@ -151,7 +146,8 @@ async def audit(request: Request,
 
 
 @router.post("/audit/sample/{packet}")
-async def audit_sample(packet: str):
+async def audit_sample(request: Request, packet: str):
     if packet not in {"flagged", "clean", "summary"}:
         raise HTTPException(404, "unknown sample")
+    rate_limit(request, "audit_sample", AUDIT_RATE_LIMIT)
     return await _forward(f"/api/audit/sample/{packet}")

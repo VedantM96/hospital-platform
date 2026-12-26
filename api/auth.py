@@ -25,6 +25,14 @@ MODERATOR_PHONES = {
     p.strip() for p in os.environ.get("MODERATOR_PHONES", "").split(",") if p.strip()
 }
 
+# Extra hospital accounts: "phone:slug,phone2:slug2" — used when the
+# hospital's contact_phone isn't in hospitals.csv yet.
+HOSPITAL_USERS = {}
+for _pair in os.environ.get("HOSPITAL_USERS", "").split(","):
+    if ":" in _pair:
+        _p, _s = _pair.split(":", 1)
+        HOSPITAL_USERS[_p.strip()] = _s.strip()
+
 
 def _b64e(b: bytes) -> str:
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
@@ -69,6 +77,8 @@ def verify_otp(phone: str, code: str) -> bool:
 def _role_for(phone: str, conn) -> tuple[str, str | None]:
     if phone in MODERATOR_PHONES:
         return "moderator", None
+    if phone in HOSPITAL_USERS:
+        return "hospital", HOSPITAL_USERS[phone]
     hosp = conn.execute(
         "SELECT slug FROM hospitals WHERE contact_phone=?", (phone,)).fetchone()
     if hosp:
@@ -80,6 +90,13 @@ def ensure_user(phone: str) -> dict:
     with get_db() as conn:
         row = conn.execute("SELECT * FROM users WHERE phone=?", (phone,)).fetchone()
         if row:
+            # Upgrade role if privileges were granted after signup.
+            role, slug = _role_for(phone, conn)
+            if role != row["role"] or slug != row["hospital_slug"]:
+                conn.execute("UPDATE users SET role=?, hospital_slug=? WHERE id=?",
+                             (role, slug, row["id"]))
+                row = conn.execute("SELECT * FROM users WHERE id=?",
+                                   (row["id"],)).fetchone()
             return dict(row)
         role, slug = _role_for(phone, conn)
         cur = conn.execute(

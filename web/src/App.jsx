@@ -89,6 +89,14 @@ function Login({ onLogin }) {
     } catch (err) { setError(err.message) } finally { setBusy(false) }
   }
 
+  const resend = async () => {
+    setBusy(true); setError('')
+    try {
+      const r = await api.requestOtp(phone)
+      setDevCode(r.dev_code || null)
+    } catch (err) { setError(err.message) } finally { setBusy(false) }
+  }
+
   const verify = async (e) => {
     e.preventDefault()
     setBusy(true); setError('')
@@ -124,6 +132,9 @@ function Login({ onLogin }) {
             {error && <p className="text-sm text-error">{error}</p>}
             <button disabled={busy} className="py-2.5 rounded-md bg-primary text-white font-label disabled:opacity-50">
               {busy ? 'Verifying…' : 'Verify & continue'}
+            </button>
+            <button type="button" onClick={resend} disabled={busy} className="text-sm text-primary disabled:opacity-50">
+              Resend code
             </button>
             <button type="button" onClick={() => setStep('phone')} className="text-sm text-primary">
               Use a different number

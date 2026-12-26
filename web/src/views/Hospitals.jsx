@@ -5,6 +5,7 @@ export default function Hospitals() {
   const [q, setQ] = useState('')
   const [list, setList] = useState([])
   const [profile, setProfile] = useState(null)
+  const [loadingProfile, setLoadingProfile] = useState(false)
   const [reviewForm, setReviewForm] = useState({ rating: 5, text: '' })
   const [msg, setMsg] = useState('')
 
@@ -14,8 +15,9 @@ export default function Hospitals() {
   }, [q])
 
   const open = async (slug) => {
-    setProfile(null); setMsg('')
-    setProfile(await api.hospital(slug))
+    setProfile(null); setMsg(''); setLoadingProfile(true)
+    try { setProfile(await api.hospital(slug)) }
+    catch (e) { setMsg(e.message) } finally { setLoadingProfile(false) }
   }
 
   const submitReview = async () => {
@@ -24,6 +26,10 @@ export default function Hospitals() {
       setMsg('Review submitted — it will appear after moderation.')
       setReviewForm({ rating: 5, text: '' })
     } catch (e) { setMsg(e.message) }
+  }
+
+  if (loadingProfile) {
+    return <p className="text-sm text-on-surface-variant py-8 text-center">Loading hospital profile…</p>
   }
 
   if (profile) {
@@ -64,7 +70,8 @@ export default function Hospitals() {
             <h3 className="font-label text-sm mb-2">Write a review</h3>
             <div className="flex gap-1 mb-2">
               {[1, 2, 3, 4, 5].map(n => (
-                <button key={n} onClick={() => setReviewForm(f => ({ ...f, rating: n }))}
+                <button key={n} type="button" aria-label={`Rate ${n} star${n > 1 ? 's' : ''}`}
+                  onClick={() => setReviewForm(f => ({ ...f, rating: n }))}
                   className={`text-2xl ${reviewForm.rating >= n ? 'text-warning' : 'text-outline-variant'}`}>★</button>
               ))}
             </div>
@@ -101,6 +108,7 @@ export default function Hospitals() {
 
   return (
     <div className="flex flex-col gap-4">
+      {msg && <p className="text-sm text-error">{msg}</p>}
       <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search hospitals…"
         className="px-4 py-2.5 rounded-md border border-outline-variant bg-surface w-full" />
       <ul className="bg-surface border border-outline-variant rounded-lg divide-y divide-outline-variant">

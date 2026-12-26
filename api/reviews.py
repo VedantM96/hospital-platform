@@ -1,6 +1,6 @@
 """Patient reviews — moderated before public display."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from db import get_db
@@ -29,6 +29,20 @@ def create_review(body: ReviewCreate, user: dict = Depends(current_user)):  # no
             "INSERT INTO moderation_events (target_type,target_id,actor,action) "
             "VALUES ('review',?,?,'submitted')", (rid, user["sub"]))
     return {"id": rid, "status": "pending"}
+
+
+@router.delete("/reviews/{rid}")
+def delete_review(rid: int, user: dict = Depends(current_user)):  # noqa: B008
+    """Delete own review (any status). Moderation events are kept."""
+    with get_db() as conn:
+        cur = conn.execute(
+            "DELETE FROM reviews WHERE id=? AND user_id=?", (rid, user["sub"]))
+        if cur.rowcount == 0:
+            raise HTTPException(404, "review not found")
+        conn.execute(
+            "INSERT INTO moderation_events (target_type,target_id,actor,action) "
+            "VALUES ('review',?,?,'deleted_by_user')", (rid, user["sub"]))
+    return {"deleted": True}
 
 
 @router.get("/me/reviews")

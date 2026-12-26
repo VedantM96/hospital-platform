@@ -62,6 +62,36 @@ app.include_router(outcomes.router)
 app.include_router(moderation.router)
 
 
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
 @app.get("/api/health")
 async def health():
     return {"status": "ok"}
+
+
+@app.get("/api/health/deep")
+async def health_deep():
+    """Checks db + auditor reachability. No document content."""
+    import httpx
+    checks = {"api": "ok"}
+    try:
+        with db.get_db() as conn:
+            conn.execute("SELECT 1")
+        checks["db"] = "ok"
+    except Exception:  # noqa: BLE001
+        checks["db"] = "error"
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            r = await client.get(f"{os.environ.get('AUDITOR_URL', 'http://localhost:8000')}/api/health")
+        checks["auditor"] = "ok" if r.status_code == 200 else f"http_{r.status_code}"
+    except Exception:  # noqa: BLE001
+        checks["auditor"] = "unreachable"
+    ok = all(v == "ok" for v in checks.values())
+    return {"status": "ok" if ok else "degraded", "checks": checks}

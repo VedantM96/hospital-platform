@@ -47,6 +47,9 @@ def import_hospitals(path: Path = HOSPITALS_CSV) -> int:
                 (slug, row["hospital"], row.get("city", ""), row.get("type", ""),
                  json.dumps(facts, ensure_ascii=False), row["source"],
                  row["checked_date"], row.get("contact_phone") or None))
+            # Re-import must not duplicate doctor rows.
+            conn.execute(
+                "DELETE FROM doctors WHERE hospital_slug=?", (slug,))
             for doc in json.loads(row.get("doctors_json") or "[]"):
                 conn.execute(
                     "INSERT INTO doctors (hospital_slug,name,affiliation,"

@@ -114,6 +114,25 @@ def test_hospital_reply_scoped_to_own_hospital():
     assert r.status_code == 403
 
 
+def test_review_delete_own_only():
+    token = _login("9999999996")
+    other = _login("9999999995")
+    rid = client.post("/api/reviews", headers=_auth(token), json={
+        "hospital_slug": "apollo-hospitals-raipur",
+        "rating": 2, "text": "Delete me review text."}).json()["id"]
+    r = client.delete(f"/api/reviews/{rid}", headers=_auth(other))
+    assert r.status_code == 404
+    r = client.delete(f"/api/reviews/{rid}", headers=_auth(token))
+    assert r.status_code == 200 and r.json()["deleted"] is True
+
+
+def test_deep_health_shape():
+    r = client.get("/api/health/deep")
+    assert r.status_code == 200
+    checks = r.json()["checks"]
+    assert checks["api"] == "ok" and checks["db"] == "ok"
+
+
 def test_account_deletion():
     token = _login("9999999997")
     client.post("/api/reviews", headers=_auth(token), json={

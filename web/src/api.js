@@ -57,6 +57,7 @@ export const api = {
     body: JSON.stringify(body),
   }),
   myReviews: () => req('/api/me/reviews'),
+  deleteReview: (id) => req(`/api/reviews/${id}`, { method: 'DELETE' }),
 
   createCase: (body, idemKey) => req('/api/billing-cases', {
     method: 'POST',

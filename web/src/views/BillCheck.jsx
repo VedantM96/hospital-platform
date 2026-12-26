@@ -218,9 +218,14 @@ const CAT_MAP = {
 function CaseCreator({ flags, onCreated }) {
   const [hospitals, setHospitals] = useState(null)
   const [slug, setSlug] = useState('')
-  const [cats, setCats] = useState(() => [...new Set(flags.map(f => CAT_MAP[f.category]).filter(Boolean))])
+  // Stable idempotency key per form instance — double-clicks/retries of
+  // the SAME submission dedupe; a fresh mount gets a fresh key.
+  const idemKey = useRef(crypto.randomUUID())
+  const [cats, setCats] = useState(() => [...new Set(
+    flags.map(f => CAT_MAP[f.category]).filter(c => c && c !== 'other'))])
   const [done, setDone] = useState(null)
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
 
   React.useEffect(() => {
     api.hospitals().then(r => setHospitals(r.hospitals)).catch(() => setHospitals([]))
@@ -229,12 +234,13 @@ function CaseCreator({ flags, onCreated }) {
   const toggle = (c) => setCats(prev => prev.includes(c) ? prev.filter(x => x !== c) : [...prev, c])
 
   const submit = async () => {
-    setError('')
+    if (busy || !slug) return
+    setBusy(true); setError('')
     try {
-      const r = await api.createCase({ hospital_slug: slug, categories: cats })
+      const r = await api.createCase({ hospital_slug: slug, categories: cats }, idemKey.current)
       setDone(r)
       onCreated?.()
-    } catch (e) { setError(e.message) }
+    } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
 
   if (done) {
@@ -273,9 +279,9 @@ function CaseCreator({ flags, onCreated }) {
         </div>
       </div>
       {error && <p className="text-sm text-error mt-2">{error}</p>}
-      <button onClick={submit} disabled={!slug}
+      <button onClick={submit} disabled={!slug || busy}
         className="mt-3 px-4 py-2 rounded-md bg-primary text-white text-sm font-label disabled:opacity-50">
-        Record follow-up case
+        {busy ? 'Recording…' : 'Record follow-up case'}
       </button>
     </section>
   )
