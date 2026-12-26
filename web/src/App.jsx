@@ -4,14 +4,21 @@ import BillCheck from './views/BillCheck'
 import Hospitals from './views/Hospitals'
 import MyCases from './views/MyCases'
 import Moderation from './views/Moderation'
+import Legal from './views/Legal'
+import ErrorBoundary from './ErrorBoundary'
 
 const NAV = [
   { id: 'bill', label: 'Check a bill', icon: 'receipt_long' },
   { id: 'hospitals', label: 'Hospitals', icon: 'local_hospital' },
   { id: 'cases', label: 'My cases', icon: 'folder_open' },
+  { id: 'legal', label: 'Privacy', icon: 'gavel' },
 ]
 
 export default function App() {
+  return <ErrorBoundary><AppInner /></ErrorBoundary>
+}
+
+function AppInner() {
   const [user, setUser] = useState(getUser())
   const [view, setView] = useState('bill')
   const [pendingAudit, setPendingAudit] = useState(null) // result awaiting case creation
@@ -62,6 +69,7 @@ export default function App() {
         {view === 'hospitals' && <Hospitals />}
         {view === 'cases' && <MyCases />}
         {view === 'moderation' && user.role === 'moderator' && <Moderation />}
+        {view === 'legal' && <Legal />}
       </main>
 
       <footer className="border-t border-outline-variant py-4 text-center text-xs text-on-surface-variant">

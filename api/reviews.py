@@ -1,4 +1,5 @@
 """Patient reviews — moderated before public display."""
+import json
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -17,9 +18,19 @@ class ReviewCreate(BaseModel):
 
 
 @router.post("/reviews")
-def create_review(body: ReviewCreate, user: dict = Depends(current_user)):  # noqa: B008
+def create_review(body: ReviewCreate, user: dict = Depends(current_user)):
     _hospital_or_404(body.hospital_slug)
     with get_db() as conn:
+        # One live review per user per hospital — prevents review spam
+        # and rating manipulation by a single account.
+        dup = conn.execute(
+            "SELECT id FROM reviews WHERE user_id=? AND hospital_slug=? "
+            "AND status IN ('pending','approved')",
+            (user["sub"], body.hospital_slug)).fetchone()
+        if dup:
+            raise HTTPException(
+                409, "You already have a review for this hospital. "
+                     "Delete it first to submit a new one.")
         cur = conn.execute(
             "INSERT INTO reviews (user_id,hospital_slug,rating,text,status) "
             "VALUES (?,?,?,?,'pending')",
@@ -46,7 +57,7 @@ def delete_review(rid: int, user: dict = Depends(current_user)):  # noqa: B008
 
 
 @router.get("/me/reviews")
-def my_reviews(user: dict = Depends(current_user)):  # noqa: B008
+def my_reviews(user: dict = Depends(current_user)):
     with get_db() as conn:
         rows = conn.execute(
             "SELECT r.id,r.hospital_slug,r.rating,r.text,r.status,r.created_at "

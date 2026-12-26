@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { api } from '../api'
+import { api, clearSession } from '../api'
 
 const OUTCOMES = [
   ['explained', 'Hospital explained the charge'],
@@ -11,6 +11,7 @@ export default function MyCases() {
   const [cases, setCases] = useState([])
   const [reviews, setReviews] = useState([])
   const [error, setError] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(false)
 
   const load = () => {
     api.myCases().then(r => setCases(r.cases)).catch(e => setError(e.message))
@@ -81,6 +82,33 @@ export default function MyCases() {
           </ul>
         </section>
       )}
+
+      <section className="mt-8 border border-error rounded-lg p-4">
+        <h2 className="font-title text-base text-error mb-1">Danger zone</h2>
+        <p className="text-xs text-on-surface-variant mb-3">
+          Permanently deletes your account, reviews and follow-up cases.
+          This cannot be undone.
+        </p>
+        {confirmDelete ? (
+          <div className="flex gap-2">
+            <button onClick={async () => {
+              try { await api.deleteMe(); clearSession(); window.location.reload() }
+              catch (e) { setError(e.message); setConfirmDelete(false) }
+            }} className="px-3 py-1.5 rounded-md bg-error text-white text-sm font-label">
+              Yes, delete everything
+            </button>
+            <button onClick={() => setConfirmDelete(false)}
+              className="px-3 py-1.5 rounded-md border border-outline-variant text-sm font-label">
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button onClick={() => setConfirmDelete(true)}
+            className="px-3 py-1.5 rounded-md border border-error text-error text-sm font-label">
+            Delete my account
+          </button>
+        )}
+      </section>
     </div>
   )
 }
