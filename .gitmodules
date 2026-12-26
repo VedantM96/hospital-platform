@@ -1,0 +1,3 @@
+[submodule "vendor/auditor"]
+	path = vendor/auditor
+	url = https://github.com/VedantM96/hospital-bill-auditor.git

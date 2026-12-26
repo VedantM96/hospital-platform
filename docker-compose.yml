@@ -1,0 +1,24 @@
+services:
+  auditor:
+    build:
+      context: ./vendor/auditor
+      dockerfile: ../../docker/auditor.Dockerfile
+    # Internal only — no `ports:` mapping. Reachable solely as
+    # http://auditor:8000 from the api service.
+    expose:
+      - "8000"
+    environment:
+      - CORS_ORIGINS=http://localhost:5173
+    restart: unless-stopped
+
+  api:
+    build: ./api
+    depends_on:
+      - auditor
+    environment:
+      AUDITOR_URL: http://auditor:8000
+      AUDIT_TIMEOUT_SECONDS: "120"
+      WEB_ORIGIN: http://localhost:5173
+    ports:
+      - "8001:8000"
+    restart: unless-stopped
