@@ -1,79 +1,92 @@
 import React, { useState } from 'react'
-import { api, setSession, getUser, clearSession } from './api'
+import { api, setSession, getUser, getToken, clearSession } from './api'
 import BillCheck from './views/BillCheck'
 import Hospitals from './views/Hospitals'
 import MyCases from './views/MyCases'
 import Moderation from './views/Moderation'
 import Legal from './views/Legal'
 import ErrorBoundary from './ErrorBoundary'
+import { Icon, wrap } from './ui'
 
 const NAV = [
-  { id: 'bill', label: 'Check a bill', icon: 'receipt_long' },
-  { id: 'hospitals', label: 'Hospitals', icon: 'local_hospital' },
-  { id: 'cases', label: 'My cases', icon: 'folder_open' },
-  { id: 'legal', label: 'Privacy', icon: 'gavel' },
+  { id: 'bill', label: 'Check a bill', icon: 'receipt' },
+  { id: 'hospitals', label: 'Hospitals', icon: 'hospital' },
+  { id: 'cases', label: 'My cases', icon: 'file' },
+  { id: 'legal', label: 'Privacy', icon: 'shield' },
 ]
 
 export default function App() {
   return <ErrorBoundary><AppInner /></ErrorBoundary>
 }
 
+function Brand() {
+  return (
+    <span className="inline-flex min-h-11 items-center gap-2.5 font-extrabold tracking-[-.035em]">
+      <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-pine text-white"><Icon name="receipt" size={21} /></span>
+      <span className="text-[16px] sm:text-[18px]">Hospital Platform</span>
+    </span>
+  )
+}
+
 function AppInner() {
   const [user, setUser] = useState(getUser())
   const [view, setView] = useState('bill')
-  const [pendingAudit, setPendingAudit] = useState(null) // result awaiting case creation
 
   const login = async (phone, code, devCode) => {
-    const useCode = code || devCode
-    const r = await api.verifyOtp(phone, useCode)
+    const r = await api.verifyOtp(phone, code || devCode)
     setSession(r.token, r.user)
     setUser(r.user)
   }
 
   const logout = () => { api.logout(); setUser(null); setView('bill') }
 
-  if (!user) {
-    return <Login onLogin={login} />
-  }
+  if (!user) return <Login onLogin={login} />
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="bg-surface border-b border-outline-variant sticky top-0 z-20">
-        <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="material-symbols-outlined text-primary text-2xl">fact_check</span>
-            <span className="font-title text-lg truncate">Hospital Platform</span>
-          </div>
+    <div className="flex min-h-dvh flex-col bg-paper">
+      <header className="border-b border-line bg-white">
+        <div className={`${wrap} flex min-h-[72px] items-center justify-between gap-3`}>
+          <Brand />
           <nav className="flex items-center gap-1 overflow-x-auto">
             {NAV.map(n => (
               <button key={n.id} onClick={() => setView(n.id)}
-                className={`px-3 py-1.5 rounded-md text-sm font-label whitespace-nowrap ${view === n.id ? 'bg-primary text-white' : 'text-on-surface-variant hover:bg-surface-container'}`}>
-                {n.label}
+                aria-current={view === n.id ? 'page' : undefined}
+                className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-extrabold whitespace-nowrap ${view === n.id ? 'bg-mist text-pine' : 'text-muted hover:bg-mist hover:text-pine'}`}>
+                <Icon name={n.icon} size={16} />
+                <span className="hidden sm:inline">{n.label}</span>
               </button>
             ))}
             {user.role === 'moderator' && (
               <button onClick={() => setView('moderation')}
-                className={`px-3 py-1.5 rounded-md text-sm font-label whitespace-nowrap ${view === 'moderation' ? 'bg-primary text-white' : 'text-on-surface-variant hover:bg-surface-container'}`}>
+                className={`inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-extrabold whitespace-nowrap ${view === 'moderation' ? 'bg-mist text-pine' : 'text-muted hover:bg-mist hover:text-pine'}`}>
                 Moderation
               </button>
             )}
-            <button onClick={logout} className="px-3 py-1.5 rounded-md text-sm text-on-surface-variant hover:bg-surface-container">
-              Log out
+            <button onClick={logout}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-extrabold text-muted hover:bg-mist hover:text-pine">
+              <Icon name="logout" size={16} /><span className="hidden sm:inline">Log out</span>
             </button>
           </nav>
         </div>
       </header>
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6">
-        {view === 'bill' && <BillCheck user={user} onCaseCreated={() => setView('cases')} />}
-        {view === 'hospitals' && <Hospitals />}
-        {view === 'cases' && <MyCases />}
-        {view === 'moderation' && user.role === 'moderator' && <Moderation />}
-        {view === 'legal' && <Legal />}
+      <main className="flex-1">
+        <div className={`${wrap} py-8 sm:py-10`}>
+          {view === 'bill' && <BillCheck user={user} />}
+          {view === 'hospitals' && <Hospitals />}
+          {view === 'cases' && <MyCases />}
+          {view === 'moderation' && user.role === 'moderator' && <Moderation />}
+          {view === 'legal' && <Legal />}
+        </div>
       </main>
 
-      <footer className="border-t border-outline-variant py-4 text-center text-xs text-on-surface-variant">
-        Findings are "Needs review" — never proof of fraud. No document content is stored.
+      <footer className="border-t border-line bg-white">
+        <div className={`${wrap} flex flex-col items-start justify-between gap-3 py-6 sm:flex-row sm:items-center`}>
+          <Brand />
+          <p className="max-w-md text-sm leading-relaxed text-muted sm:text-right">
+            Findings are "Needs review" questions — not proof of fraud. Guidance only, not legal or medical advice.
+          </p>
+        </div>
       </footer>
     </div>
   )
@@ -112,41 +125,44 @@ function Login({ onLogin }) {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4">
-      <div className="bg-surface border border-outline-variant rounded-lg p-8 max-w-sm w-full shadow-sm">
-        <div className="flex items-center gap-2 mb-2">
-          <span className="material-symbols-outlined text-primary text-3xl">fact_check</span>
-          <h1 className="font-headline text-2xl">Hospital Platform</h1>
+    <div className="flex min-h-dvh items-center justify-center bg-paper px-4">
+      <div className="w-full max-w-sm rounded-[20px] border border-line bg-white p-8 shadow-[0_16px_42px_#1b4f411c,0_3px_8px_#123c3108]">
+        <div className="mb-6 flex items-center gap-3">
+          <span className="grid size-11 place-items-center rounded-[11px] bg-pine text-white"><Icon name="receipt" size={23} /></span>
+          <div>
+            <h1 className="text-xl font-extrabold tracking-tight">Hospital Platform</h1>
+            <p className="text-sm text-muted">Understand your bill</p>
+          </div>
         </div>
-        <p className="text-sm text-on-surface-variant mb-6">
-          Understand your hospital bill. Phone verification keeps your documents private.
+        <p className="mb-6 text-sm leading-relaxed text-muted">
+          Phone verification keeps your documents private. We never store your bill.
         </p>
         {step === 'phone' ? (
           <form onSubmit={sendOtp} className="flex flex-col gap-3">
-            <label className="text-sm font-label text-on-surface-variant">Phone number</label>
-            <input value={phone} onChange={e => setPhone(e.target.value)} required
-              placeholder="+91 …" className="px-3 py-2.5 rounded-md border border-outline-variant bg-surface focus:outline-none focus:ring-2 focus:ring-primary" />
-            {error && <p className="text-sm text-error">{error}</p>}
-            <button disabled={busy} className="py-2.5 rounded-md bg-primary text-white font-label disabled:opacity-50">
+            <label htmlFor="phone" className="text-sm font-extrabold text-pine">Phone number</label>
+            <input id="phone" value={phone} onChange={e => setPhone(e.target.value)} required
+              placeholder="+91 …" inputMode="tel"
+              className="min-h-12 rounded-lg border border-line bg-paper px-4 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-pine" />
+            {error && <p role="alert" className="text-sm font-bold text-flag-ink">{error}</p>}
+            <button disabled={busy} className="mt-1 inline-flex min-h-12 items-center justify-center rounded-lg bg-pine px-5 py-2.5 text-sm font-extrabold text-white hover:bg-pine-dark disabled:opacity-50">
               {busy ? 'Sending…' : 'Send code'}
             </button>
           </form>
         ) : (
           <form onSubmit={verify} className="flex flex-col gap-3">
-            <label className="text-sm font-label text-on-surface-variant">Enter the code sent to {phone}</label>
-            {devCode && <p className="text-xs text-warning bg-warning-container rounded px-2 py-1">Dev mode code: {devCode}</p>}
-            <input value={code} onChange={e => setCode(e.target.value)} required autoFocus
-              placeholder="6-digit code" className="px-3 py-2.5 rounded-md border border-outline-variant bg-surface focus:outline-none focus:ring-2 focus:ring-primary" />
-            {error && <p className="text-sm text-error">{error}</p>}
-            <button disabled={busy} className="py-2.5 rounded-md bg-primary text-white font-label disabled:opacity-50">
+            <label htmlFor="otp" className="text-sm font-extrabold text-pine">Code sent to {phone}</label>
+            {devCode && <p className="rounded-lg border border-warn-soft bg-warn-soft px-3 py-2 text-xs font-bold text-warn-ink">Dev mode code: {devCode}</p>}
+            <input id="otp" value={code} onChange={e => setCode(e.target.value)} required autoFocus
+              placeholder="6-digit code" inputMode="numeric" autoComplete="one-time-code"
+              className="min-h-12 rounded-lg border border-line bg-paper px-4 text-center text-lg font-extrabold tracking-[.3em] focus:outline-none focus:ring-2 focus:ring-pine" />
+            {error && <p role="alert" className="text-sm font-bold text-flag-ink">{error}</p>}
+            <button disabled={busy} className="mt-1 inline-flex min-h-12 items-center justify-center rounded-lg bg-pine px-5 py-2.5 text-sm font-extrabold text-white hover:bg-pine-dark disabled:opacity-50">
               {busy ? 'Verifying…' : 'Verify & continue'}
             </button>
-            <button type="button" onClick={resend} disabled={busy} className="text-sm text-primary disabled:opacity-50">
-              Resend code
-            </button>
-            <button type="button" onClick={() => setStep('phone')} className="text-sm text-primary">
-              Use a different number
-            </button>
+            <div className="flex justify-between text-sm font-extrabold">
+              <button type="button" onClick={resend} disabled={busy} className="text-pine underline decoration-[#75a398] underline-offset-4 disabled:opacity-50">Resend code</button>
+              <button type="button" onClick={() => setStep('phone')} className="text-muted">Different number</button>
+            </div>
           </form>
         )}
       </div>

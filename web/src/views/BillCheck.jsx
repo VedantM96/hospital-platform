@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { api } from '../api'
+import { Icon, Card, Badge, Overlay, primaryBtn, secondaryBtn, wrap } from '../ui'
 
 const SLOTS = [
   ['bill', 'Hospital Bill (required)'],
@@ -8,201 +9,337 @@ const SLOTS = [
   ['tpa', 'TPA / Insurance Settlement'],
 ]
 
-export default function BillCheck({ user, onCaseCreated }) {
+const fmtINR = (n) => n == null ? '—' : `₹${Number(n).toLocaleString('en-IN')}`
+const fmtDur = (h) => h == null ? '—' : `${Math.floor(h)}h ${Math.round((h % 1) * 60)}m`
+
+function flagAmount(f) {
+  return f.delay_hours != null ? fmtDur(f.delay_hours) : fmtINR(f.amount_to_verify)
+}
+
+function buildLetter(result) {
+  const flags = result.flags || []
+  const lines = flags.map((f, i) =>
+    `${i + 1}. ${f.title} (${f.category}) — ${flagAmount(f)}\n` +
+    `   ${f.reason}\n` +
+    (f.question ? `   Question to ask: ${f.question}\n` : '') +
+    (f.evidence || []).slice(0, 3).map(e =>
+      `   Evidence: ${e.document}, page ${e.page}${e.line ? `, line ${e.line}` : ''} — "${String(e.quote || '').slice(0, 120)}"`).join('\n')
+  ).join('\n\n')
+  return `To the billing office,
+
+I am writing to request a review of the following items flagged during an automated check of my hospital bill. These are questions, not accusations — please clarify each charge.
+
+Account / claim number: [Add your claim number]
+Hospital: [Add hospital name]
+Date of service: [Add date]
+
+${lines}
+
+Please explain these items in writing and send an updated itemized bill if any charges are corrected.
+
+Thank you,
+[Your name]
+[Your contact number]`
+}
+
+export default function BillCheck({ user }) {
   const [files, setFiles] = useState({})
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const inputs = useRef({})
+  const [panel, setPanel] = useState(null) // flag object | 'letter'
+  const [letter, setLetter] = useState('')
+  const [letterFeedback, setLetterFeedback] = useState('')
+  const [dragging, setDragging] = useState(false)
+  const dragDepth = useRef(0)
+  const fileInput = useRef(null)
 
   const setFile = (key, f) => setFiles(prev => ({ ...prev, [key]: f }))
 
   const run = async (packet) => {
-    setBusy(true); setError(''); setResult(null)
+    setBusy(true); setError(''); setResult(null); setPanel(null)
     try {
-      const data = packet
-        ? await api.sampleAudit(packet)
-        : await api.audit(files)
+      const data = packet ? await api.sampleAudit(packet) : await api.audit(files)
       setResult(data)
     } catch (e) {
       setError(e.message)
     } finally { setBusy(false) }
   }
 
-  const fmtINR = (n) => n == null ? '—' : `₹${Number(n).toLocaleString('en-IN')}`
-  const fmtDur = (h) => h == null ? '—' : `${Math.floor(h)}h ${Math.round((h % 1) * 60)}m`
+  const openLetter = () => {
+    setLetter(buildLetter(result))
+    setLetterFeedback('')
+    setPanel('letter')
+  }
+
+  const downloadLetter = () => {
+    const url = URL.createObjectURL(new Blob([letter], { type: 'text/plain;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url; a.download = 'hospital-bill-review-letter.txt'; a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setLetterFeedback('Letter downloaded.')
+  }
+
+  const copyLetter = async () => {
+    try { await navigator.clipboard.writeText(letter); setLetterFeedback('Letter copied.') }
+    catch { setLetterFeedback('Could not copy — select the text manually.') }
+  }
+
+  const flagged = result?.flags?.length || 0
+  const amountQ = (result?.flags || []).reduce((s, f) => s + (f.amount_to_verify || 0), 0)
+  const unread = (result?.documents || []).reduce((s, d) => s + (d.lines_unread || 0), 0)
+  const clean = result?.status === 'ok' && flagged === 0 &&
+    (result?.not_checked?.length || 0) === 0 && unread === 0
 
   return (
-    <div className="flex flex-col gap-6">
-      <section className="bg-surface border border-outline-variant rounded-lg p-6">
-        <h1 className="font-headline text-2xl mb-1">Check a hospital bill</h1>
-        <p className="text-sm text-on-surface-variant mb-5">
-          Upload an itemized bill and supporting documents (PDF, JPG or PNG).
-          Files are processed in memory — nothing is stored.
+    <div className="flex flex-col gap-8">
+      {/* Upload */}
+      <section aria-labelledby="upload-title">
+        <h1 className="text-[36px] leading-tight font-extrabold tracking-[-.047em] sm:text-[46px]">
+          Check a hospital bill
+        </h1>
+        <p className="mt-2 text-base leading-relaxed text-muted">
+          Upload an itemized bill and supporting documents, or explore a sample.
         </p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
-          {SLOTS.map(([key, label]) => (
-            <label key={key} className={`border-2 border-dashed rounded-md p-4 cursor-pointer transition-colors ${files[key] ? 'border-primary bg-surface-container-low' : 'border-outline-variant hover:border-primary'}`}>
-              <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden"
-                ref={el => inputs.current[key] = el}
-                onChange={e => setFile(key, e.target.files[0] || null)} />
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary">upload_file</span>
-                <div>
-                  <div className="text-sm font-label">{label}</div>
-                  <div className="text-xs text-on-surface-variant truncate max-w-[180px]">
-                    {files[key] ? files[key].name : 'Tap to choose'}
-                  </div>
-                </div>
-              </div>
-            </label>
-          ))}
-        </div>
+        <Card className="mt-6 p-4 sm:p-6">
+          <h2 id="upload-title" className="text-lg font-extrabold tracking-tight">Your documents</h2>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {SLOTS.map(([key, label]) => (
+              <label key={key}
+                className={`flex cursor-pointer items-center gap-3 rounded-[12px] border border-dashed px-4 py-4 transition-colors ${files[key] ? 'border-pine bg-mist' : 'border-[#9bbdb4] bg-[#f5faf8] hover:border-pine'}`}>
+                <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden"
+                  onChange={e => setFile(key, e.target.files[0] || null)} />
+                <span className={`grid size-10 shrink-0 place-items-center rounded-[10px] ${files[key] ? 'bg-pine text-white' : 'bg-[#e5f2ee] text-pine'}`}>
+                  <Icon name={files[key] ? 'check' : 'upload'} size={20} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-extrabold">{label}</span>
+                  <span className="block truncate text-xs text-muted">
+                    {files[key] ? files[key].name : 'PDF, JPG or PNG · up to 10 MB'}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
 
-        <div className="flex flex-wrap gap-3">
-          <button onClick={() => run(null)} disabled={busy || !files.bill}
-            className="px-5 py-2.5 rounded-md bg-primary text-white font-label disabled:opacity-50">
-            {busy ? 'Auditing…' : 'Run audit'}
-          </button>
-          <button onClick={() => run('flagged')} disabled={busy}
-            className="px-4 py-2.5 rounded-md border border-outline-variant text-sm font-label text-primary disabled:opacity-50">
-            Sample: flagged
-          </button>
-          <button onClick={() => run('clean')} disabled={busy}
-            className="px-4 py-2.5 rounded-md border border-outline-variant text-sm font-label text-primary disabled:opacity-50">
-            Sample: clean
-          </button>
-          <button onClick={() => run('summary')} disabled={busy}
-            className="px-4 py-2.5 rounded-md border border-outline-variant text-sm font-label text-primary disabled:opacity-50">
-            Sample: summary bill
-          </button>
-        </div>
-        {error && <p className="mt-4 text-sm text-error bg-error-container rounded px-3 py-2">{error}</p>}
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button onClick={() => run(null)} disabled={busy || !files.bill} className={primaryBtn}>
+              {busy ? 'Auditing…' : 'Run audit'} <Icon name="arrow" size={17} />
+            </button>
+            <span className="text-xs font-bold text-muted">or try a sample:</span>
+            {[['flagged', 'Flagged'], ['clean', 'Clean'], ['summary', 'Summary bill']].map(([p, l]) => (
+              <button key={p} onClick={() => run(p)} disabled={busy}
+                className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-extrabold text-pine underline decoration-[#75a398] underline-offset-4 hover:decoration-pine disabled:opacity-50">
+                {l}
+              </button>
+            ))}
+          </div>
+          {error && <p role="alert" className="mt-3 text-sm font-bold text-flag-ink">{error}</p>}
+        </Card>
       </section>
 
-      {result && result.status === 'itemized_bill_required' && (
-        <section className="bg-surface border border-outline-variant rounded-lg p-6">
-          <h2 className="font-title text-xl mb-2">Itemized bill required</h2>
-          <p className="text-sm text-on-surface-variant">
+      {/* Results */}
+      {result?.status === 'itemized_bill_required' && (
+        <Card className="p-6">
+          <h2 className="text-xl font-extrabold tracking-tight">Itemized bill required</h2>
+          <p className="mt-2 max-w-[66ch] text-sm leading-relaxed text-muted">
             The uploaded bill looks like a summary bill. Please upload the itemized bill
             with line-item charges to run the checks.
           </p>
-        </section>
+        </Card>
       )}
 
-      {result && result.status === 'ok' && (
-        <>
+      {result?.status === 'ok' && (
+        <section aria-labelledby="results-title">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 id="results-title" className="text-[25px] font-extrabold tracking-tight">Audit results</h2>
+                <Badge tone="info">Coverage: {unread === 0 ? 'complete' : `${unread} unread`}</Badge>
+              </div>
+              <p className="mt-1 text-sm leading-relaxed text-muted">
+                {(result.documents || []).map(d => d.name).join(' · ')}
+              </p>
+            </div>
+            {flagged > 0 && (
+              <button onClick={openLetter} className={primaryBtn}>
+                <Icon name="letter" size={18} /> Generate letter
+              </button>
+            )}
+          </div>
+
           {(result.platform_warnings || []).length > 0 && (
-            <section className="bg-warning-container border border-warning rounded-lg p-4">
-              <h3 className="font-label text-sm text-on-warning-container mb-1">Please note</h3>
-              <ul className="list-disc pl-5 text-sm text-on-warning-container space-y-1">
+            <div className="mt-4 rounded-[14px] border border-[#e8d9a8] bg-warn-soft p-4">
+              <h3 className="text-sm font-extrabold text-warn-ink">Please note</h3>
+              <ul className="mt-1 list-disc pl-5 text-sm text-warn-ink">
                 {result.platform_warnings.map((w, i) => <li key={i}>{w}</li>)}
               </ul>
-            </section>
+            </div>
           )}
 
-          <Coverage documents={result.documents} checksRun={result.checks_run} skipped={result.checks_skipped} />
+          {/* Metrics */}
+          <div className="mt-5 grid gap-3 sm:grid-cols-3 sm:gap-4">
+            {[
+              { title: 'Findings', value: String(flagged), icon: 'flag', iconStyle: 'bg-mist text-pine', detail: 'Items needing review' },
+              { title: 'Amount in question', value: fmtINR(amountQ), icon: 'dollar', iconStyle: 'bg-warn-soft text-warn-ink', detail: 'Sum of flagged amounts' },
+              { title: 'Lines read', value: `${(result.documents || []).reduce((s, d) => s + d.lines_read, 0)}/${(result.documents || []).reduce((s, d) => s + d.lines_total, 0)}`, icon: 'scan', iconStyle: 'bg-ok-soft text-ok-ink', detail: 'Across all documents' },
+            ].map(m => (
+              <Card key={m.title} className="flex items-start gap-4 p-4 sm:p-5">
+                <div className={`grid size-10 shrink-0 place-items-center rounded-[10px] ${m.iconStyle}`}><Icon name={m.icon} /></div>
+                <div>
+                  <p className="text-sm font-bold text-muted">{m.title}</p>
+                  <strong className="mt-0.5 block text-[23px] font-extrabold tracking-tight tabular-nums">{m.value}</strong>
+                  <p className="mt-0.5 text-sm text-muted">{m.detail}</p>
+                </div>
+              </Card>
+            ))}
+          </div>
 
-          {result.flags.length === 0 && result.not_checked.length === 0 &&
-            (result.documents || []).every(d => d.lines_unread === 0) && (
-            <section className="bg-success-container border border-success rounded-lg p-6 text-center">
-              <span className="material-symbols-outlined text-4xl text-success mb-2">check_circle</span>
-              <h2 className="font-title text-xl text-on-success-container">No issues flagged</h2>
-              <p className="text-sm text-on-success-container">All checks ran and every line was read. This is not a guarantee — verify important charges yourself.</p>
-            </section>
+          {clean && (
+            <Card className="mt-5 border-ok-soft bg-ok-soft p-6 text-center">
+              <Icon name="check" size={36} className="mx-auto text-ok-ink" />
+              <h3 className="mt-2 text-xl font-extrabold text-ok-ink">No issues flagged</h3>
+              <p className="mx-auto mt-1 max-w-[52ch] text-sm text-ok-ink">
+                All checks ran and every line was read. This is not a guarantee — verify important charges yourself.
+              </p>
+            </Card>
           )}
 
-          {result.flags.length > 0 && (
-            <section className="bg-surface border border-outline-variant rounded-lg overflow-hidden">
-              <div className="px-6 py-4 border-b border-outline-variant flex items-center justify-between">
-                <h2 className="font-title text-lg">Findings ({result.flags.length})</h2>
-                <span className="text-xs text-on-surface-variant">All items are "Needs review"</span>
+          {flagged > 0 && (
+            <Card className="mt-6">
+              <div className="border-b border-line px-4 py-4 sm:px-6">
+                <h3 className="text-lg font-extrabold tracking-tight">Findings ({flagged})</h3>
+                <p className="mt-1 text-sm leading-relaxed text-muted">
+                  Select a finding to see why it needs a closer look. All items are "Needs review".
+                </p>
               </div>
-              <ul className="divide-y divide-outline-variant">
+              <ul className="divide-y divide-line">
                 {result.flags.map(f => (
-                  <li key={f.id} className="px-6 py-4">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <div className="font-title text-base">{f.title}</div>
-                        <div className="text-xs text-on-surface-variant">{f.category}</div>
-                      </div>
-                      <div className="font-label text-sm tabular-nums">
-                        {f.delay_hours != null ? fmtDur(f.delay_hours) : fmtINR(f.amount_to_verify)}
-                      </div>
-                    </div>
-                    <p className="text-sm text-on-surface-variant mt-1">{f.reason}</p>
-                    {f.question && (
-                      <p className="text-sm mt-2 bg-surface-container-low rounded px-3 py-2">
-                        <span className="font-label text-xs text-primary">Question to ask: </span>
-                        {f.question}
-                      </p>
-                    )}
-                    {f.evidence?.length > 0 && (
-                      <details className="mt-2 text-xs text-on-surface-variant">
-                        <summary className="cursor-pointer font-label">Evidence ({f.evidence.length})</summary>
-                        <ul className="mt-1 space-y-1 pl-4">
-                          {f.evidence.map((e, i) => (
-                            <li key={i}>[{e.document}] p.{e.page} L{e.line}: "{e.quote}"</li>
-                          ))}
-                        </ul>
-                      </details>
-                    )}
+                  <li key={f.id}>
+                    <button type="button" onClick={() => setPanel(f)}
+                      className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-4 text-left hover:bg-mist sm:px-6"
+                      aria-label={`Review finding: ${f.title}`}>
+                      <span className="font-extrabold">{f.title}</span>
+                      <span className="text-right font-extrabold tabular-nums">{flagAmount(f)}</span>
+                      <span className="col-span-2 text-sm leading-relaxed text-muted line-clamp-2">{f.reason}</span>
+                      <span className="col-span-2 flex items-center justify-between gap-2">
+                        <Badge tone="warn"><Icon name="alert" size={13} />Needs review</Badge>
+                        <span className="text-xs font-bold text-muted">{f.category}</span>
+                      </span>
+                    </button>
                   </li>
                 ))}
               </ul>
-            </section>
+            </Card>
           )}
 
-          {result.not_checked.length > 0 && (
-            <section className="bg-surface-container-low border border-outline-variant rounded-lg p-4">
-              <h3 className="font-label text-sm mb-2">Could not check ({result.not_checked.length})</h3>
-              <ul className="text-sm space-y-1">
-                {result.not_checked.map((n, i) => (
-                  <li key={i}><span className="font-label">{n.check}:</span> {n.reason}</li>
+          {result.not_checked?.length > 0 && (
+            <Card className="mt-5 border-warn-soft bg-warn-soft p-5">
+              <h3 className="text-sm font-extrabold text-warn-ink">Could not check ({result.not_checked.length})</h3>
+              <ul className="mt-1 list-disc pl-5 text-sm text-warn-ink">
+                {result.not_checked.map((n, i) => <li key={i}><span className="font-bold">{n.check}:</span> {n.reason}</li>)}
+              </ul>
+            </Card>
+          )}
+
+          {/* Coverage */}
+          <Card className="mt-5 p-5">
+            <h3 className="text-base font-extrabold tracking-tight">Audit coverage</h3>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-line text-xs font-extrabold text-muted">
+                    <th className="py-1.5 pr-4">Document</th>
+                    <th className="py-1.5 pr-4">Lines read</th>
+                    <th className="py-1.5">Unread</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(result.documents || []).map(d => (
+                    <tr key={d.document} className="border-b border-line last:border-0">
+                      <td className="py-1.5 pr-4 font-semibold">{d.name}</td>
+                      <td className="py-1.5 pr-4 tabular-nums">{d.lines_read} / {d.lines_total}</td>
+                      <td className={`py-1.5 tabular-nums ${d.lines_unread ? 'font-extrabold text-flag-ink' : ''}`}>{d.lines_unread}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {result.checks_skipped?.length > 0 && (
+              <p className="mt-2 text-xs font-bold text-flag-ink">
+                Skipped checks: {result.checks_skipped.map(s => s.check).join(', ')}
+              </p>
+            )}
+          </Card>
+
+          {flagged > 0 && <CaseCreator flags={result.flags} />}
+        </section>
+      )}
+
+      {/* Flag detail overlay */}
+      {panel && panel !== 'letter' && (
+        <Overlay side title="Finding details" close={() => setPanel(null)}>
+          <Badge tone="warn"><Icon name="alert" size={13} />Needs review</Badge>
+          <h3 className="mt-3 text-xl font-extrabold tracking-tight">{panel.title}</h3>
+          <p className="mt-1 text-sm font-bold text-muted">{panel.category} · {flagAmount(panel)}</p>
+          <div className="mt-6 rounded-xl border border-line bg-mist p-4">
+            <h4 className="text-sm font-extrabold text-pine">Why it was flagged</h4>
+            <p className="mt-1.5 text-sm leading-relaxed">{panel.reason}</p>
+          </div>
+          {panel.question && (
+            <div className="mt-5">
+              <h4 className="text-sm font-extrabold text-pine">Question to ask</h4>
+              <p className="mt-1.5 text-sm leading-relaxed text-muted">{panel.question}</p>
+            </div>
+          )}
+          {panel.evidence?.length > 0 && (
+            <div className="mt-5">
+              <h4 className="text-sm font-extrabold text-pine">Evidence</h4>
+              <ul className="mt-1.5 space-y-2">
+                {panel.evidence.map((e, i) => (
+                  <li key={i} className="rounded-lg border border-line bg-paper p-3 text-xs leading-relaxed text-muted">
+                    <span className="font-bold text-pine">[{e.document}] p.{e.page}{e.line ? ` L${e.line}` : ''}</span>
+                    {e.confidence != null && <span className="ml-1">· OCR {Math.round(e.confidence * 100)}%</span>}
+                    {e.user_edited && <span className="ml-1 font-bold text-warn-ink">· user-edited</span>}
+                    <div className="mt-1">"{e.quote}"</div>
+                  </li>
                 ))}
               </ul>
-            </section>
+            </div>
           )}
+          <p className="mt-6 border-t border-line pt-4 text-sm leading-relaxed text-muted">
+            A flag is a reason to ask a question, not proof that a charge is wrong.
+          </p>
+        </Overlay>
+      )}
 
-          {result.flags.length > 0 && (
-            <CaseCreator flags={result.flags} onCreated={onCaseCreated} />
-          )}
-        </>
+      {/* Letter overlay */}
+      {panel === 'letter' && (
+        <Overlay title="Review letter" close={() => setPanel(null)}>
+          <p className="text-sm leading-relaxed text-muted">
+            Editable draft based on your findings. Fill in the bracketed fields,
+            review it, then download or print. It asks questions — it makes no accusations.
+          </p>
+          <label htmlFor="letter-draft" className="mb-2 mt-4 block text-sm font-extrabold text-pine">Edit your letter</label>
+          <textarea id="letter-draft" value={letter}
+            onChange={e => { setLetter(e.target.value); setLetterFeedback('') }}
+            className="h-[45vh] max-h-105 min-h-48 w-full resize-y rounded-xl border border-line bg-paper p-3.5 text-sm leading-relaxed" />
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" className={primaryBtn} onClick={downloadLetter}>
+              <Icon name="download" size={17} /> Download
+            </button>
+            <button type="button" className={secondaryBtn} onClick={copyLetter}>
+              <Icon name="copy" size={16} /> Copy
+            </button>
+            <button type="button" className={secondaryBtn} onClick={() => window.print()}>
+              Print / PDF
+            </button>
+          </div>
+          <p role="status" className="mt-2 min-h-5 text-sm font-bold text-pine">{letterFeedback}</p>
+        </Overlay>
       )}
     </div>
-  )
-}
-
-function Coverage({ documents, checksRun, skipped }) {
-  if (!documents?.length) return null
-  return (
-    <section className="bg-surface border border-outline-variant rounded-lg p-5">
-      <h3 className="font-title text-base mb-3">Audit coverage</h3>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm text-left">
-          <thead>
-            <tr className="border-b border-outline-variant text-xs text-on-surface-variant">
-              <th className="py-1.5 pr-4 font-label">Document</th>
-              <th className="py-1.5 pr-4 font-label">Lines read</th>
-              <th className="py-1.5 pr-4 font-label">Unread</th>
-            </tr>
-          </thead>
-          <tbody>
-            {documents.map(d => (
-              <tr key={d.document} className="border-b border-outline-variant last:border-0">
-                <td className="py-1.5 pr-4">{d.name}</td>
-                <td className="py-1.5 pr-4 tabular-nums">{d.lines_read} / {d.lines_total}</td>
-                <td className={`py-1.5 pr-4 tabular-nums ${d.lines_unread ? 'text-error font-semibold' : ''}`}>{d.lines_unread}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {skipped?.length > 0 && (
-        <p className="mt-2 text-xs text-error">Skipped checks: {skipped.map(s => s.check).join(', ')}</p>
-      )}
-    </section>
   )
 }
 
@@ -215,11 +352,9 @@ const CAT_MAP = {
   'Reconciliation': 'reconciliation',
 }
 
-function CaseCreator({ flags, onCreated }) {
+function CaseCreator({ flags }) {
   const [hospitals, setHospitals] = useState(null)
   const [slug, setSlug] = useState('')
-  // Stable idempotency key per form instance — double-clicks/retries of
-  // the SAME submission dedupe; a fresh mount gets a fresh key.
   const idemKey = useRef(crypto.randomUUID())
   const [cats, setCats] = useState(() => [...new Set(
     flags.map(f => CAT_MAP[f.category]).filter(c => c && c !== 'other'))])
@@ -239,50 +374,47 @@ function CaseCreator({ flags, onCreated }) {
     try {
       const r = await api.createCase({ hospital_slug: slug, categories: cats }, idemKey.current)
       setDone(r)
-      onCreated?.()
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
 
   if (done) {
     return (
-      <section className="bg-success-container border border-success rounded-lg p-5">
-        <h3 className="font-title">Follow-up case recorded</h3>
-        <p className="text-sm mt-1">
-          Case #{done.id} — consent recorded at {new Date(done.consent_at).toLocaleString()}.
-          You can report the outcome later under "My cases". Nothing is published publicly
-          without moderation.
+      <Card className="mt-6 border-ok-soft bg-ok-soft p-5">
+        <h3 className="font-extrabold text-ok-ink">Follow-up case recorded</h3>
+        <p className="mt-1 text-sm text-ok-ink">
+          Case #{done.id} — consent recorded {new Date(done.consent_at).toLocaleString()}.
+          Report the outcome later under "My cases". Nothing is published without moderation.
         </p>
-      </section>
+      </Card>
     )
   }
 
   return (
-    <section className="bg-surface border border-outline-variant rounded-lg p-5">
-      <h3 className="font-title text-base mb-1">Report what happens next (optional)</h3>
-      <p className="text-xs text-on-surface-variant mb-4">
+    <Card className="mt-6 p-5">
+      <h3 className="font-extrabold tracking-tight">Report what happens next (optional)</h3>
+      <p className="mt-1 text-xs leading-relaxed text-muted">
         Only the hospital and finding categories are stored — never your bill or documents.
-        You can record the outcome later.
       </p>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <select value={slug} onChange={e => setSlug(e.target.value)}
-          className="px-3 py-2 rounded-md border border-outline-variant bg-surface text-sm">
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <select value={slug} onChange={e => setSlug(e.target.value)} aria-label="Hospital"
+          className="min-h-12 rounded-lg border border-line bg-paper px-3 text-sm font-semibold">
           <option value="">Select hospital…</option>
           {(hospitals || []).map(h => <option key={h.slug} value={h.slug}>{h.name}</option>)}
         </select>
         <div className="flex flex-wrap gap-1.5">
           {Object.entries(CAT_MAP).map(([label, key]) => (
             <button key={key} type="button" onClick={() => toggle(key)}
-              className={`px-2 py-1 rounded-full text-xs font-label ${cats.includes(key) ? 'bg-primary text-white' : 'bg-surface-container text-on-surface-variant'}`}>
+              aria-pressed={cats.includes(key)}
+              className={`rounded-full px-3 py-1.5 text-xs font-extrabold ${cats.includes(key) ? 'bg-pine text-white' : 'bg-mist text-muted'}`}>
               {label}
             </button>
           ))}
         </div>
       </div>
-      {error && <p className="text-sm text-error mt-2">{error}</p>}
-      <button onClick={submit} disabled={!slug || busy}
-        className="mt-3 px-4 py-2 rounded-md bg-primary text-white text-sm font-label disabled:opacity-50">
+      {error && <p role="alert" className="mt-2 text-sm font-bold text-flag-ink">{error}</p>}
+      <button onClick={submit} disabled={!slug || busy} className={`${primaryBtn} mt-3`}>
         {busy ? 'Recording…' : 'Record follow-up case'}
       </button>
-    </section>
+    </Card>
   )
 }
